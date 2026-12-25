@@ -1,4 +1,7 @@
 import type {
+  Assignment,
+  AssignmentInput,
+  AssignmentPatch,
   Employee,
   EmployeeInput,
   EmployeePatch,
@@ -6,6 +9,7 @@ import type {
   Project,
   ProjectInput,
   ProjectPatch,
+  WeeklyLoad,
 } from "@/lib/types";
 
 export type DataSourceKind = "api" | "fixtures";
@@ -20,6 +24,11 @@ export interface PortfolioRepository {
   getEmployee(id: number): Promise<Employee>;
   createEmployee(input: EmployeeInput): Promise<Employee>;
   updateEmployee(id: number, patch: EmployeePatch): Promise<Employee>;
+  listAssignments(weekStart: string): Promise<Assignment[]>;
+  createAssignment(input: AssignmentInput): Promise<Assignment>;
+  updateAssignment(id: number, patch: AssignmentPatch): Promise<Assignment>;
+  deleteAssignment(id: number): Promise<void>;
+  getWeeklyLoad(weekStart: string): Promise<WeeklyLoad>;
 }
 
 export interface ApiErrorOptions {

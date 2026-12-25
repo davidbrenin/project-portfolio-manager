@@ -1,5 +1,7 @@
+import { isMonday } from "@/lib/dates";
 import {
   isPriority,
+  type AssignmentInput,
   type EmployeeInput,
   type FieldErrors,
   type ProjectInput,
@@ -235,4 +237,65 @@ export function mapProjectApiErrors(errors: FieldErrors): FieldErrors {
 
 export function mapEmployeeApiErrors(errors: FieldErrors): FieldErrors {
   return mapKeys(errors, EMPLOYEE_FIELD_TO_DRAFT);
+}
+
+export interface AssignmentDraft {
+  employeeId: string;
+  projectId: string;
+  hours: string;
+}
+
+const ASSIGNMENT_FIELD_TO_DRAFT: Record<string, keyof AssignmentDraft> = {
+  employee_id: "employeeId",
+  project_id: "projectId",
+  hours: "hours",
+};
+
+export function validateAssignmentInput(input: AssignmentInput): FieldErrors {
+  const errors: FieldErrors = {};
+  if (!Number.isInteger(input.employee_id) || input.employee_id < 1) {
+    errors.employee_id = "Choose an employee.";
+  }
+  if (!Number.isInteger(input.project_id) || input.project_id < 1) {
+    errors.project_id = "Choose a project.";
+  }
+  if (!isIsoDate(input.week_start)) {
+    errors.week_start = "Week start must be a valid date in YYYY-MM-DD format.";
+  } else if (!isMonday(input.week_start)) {
+    errors.week_start = "Week start must be a Monday.";
+  }
+  if (!Number.isInteger(input.hours) || input.hours < 1 || input.hours > 168) {
+    errors.hours = "Hours must be a whole number from 1 to 168.";
+  }
+  return errors;
+}
+
+export function validateAssignmentDraft(draft: AssignmentDraft): FieldErrors {
+  const errors: FieldErrors = {};
+
+  const employeeId = parseWholeNumber(draft.employeeId);
+  if (employeeId === null || employeeId < 1) errors.employeeId = "Choose an employee.";
+
+  const projectId = parseWholeNumber(draft.projectId);
+  if (projectId === null || projectId < 1) errors.projectId = "Choose a project.";
+
+  const hours = parseWholeNumber(draft.hours);
+  if (hours === null || hours < 1 || hours > 168) {
+    errors.hours = "Enter whole hours from 1 to 168.";
+  }
+
+  return errors;
+}
+
+export function assignmentDraftToInput(draft: AssignmentDraft, weekStart: string): AssignmentInput {
+  return {
+    employee_id: parseWholeNumber(draft.employeeId) ?? 0,
+    project_id: parseWholeNumber(draft.projectId) ?? 0,
+    week_start: weekStart,
+    hours: parseWholeNumber(draft.hours) ?? 0,
+  };
+}
+
+export function mapAssignmentApiErrors(errors: FieldErrors): FieldErrors {
+  return mapKeys(errors, ASSIGNMENT_FIELD_TO_DRAFT);
 }

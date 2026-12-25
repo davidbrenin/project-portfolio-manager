@@ -31,3 +31,37 @@ export const PRIORITIES: readonly Priority[] = ["high", "medium", "low"];
 export function isPriority(value: unknown): value is Priority {
   return value === "high" || value === "medium" || value === "low";
 }
+
+export interface Assignment {
+  id: number;
+  project_id: number;
+  employee_id: number;
+  week_start: string;
+  hours: number;
+}
+
+export type AssignmentInput = Omit<Assignment, "id">;
+export type AssignmentPatch = Partial<AssignmentInput>;
+
+export interface AssignmentBreakdown {
+  assignment_id: number;
+  project_id: number;
+  project_name: string;
+  hours: number;
+}
+
+export interface EmployeeWeekLoad {
+  employee_id: number;
+  name: string;
+  role: string;
+  capacity_hours: number;
+  assigned_hours: number;
+  overload_hours: number;
+  available_hours: number;
+  assignments: AssignmentBreakdown[];
+}
+
+export interface WeeklyLoad {
+  week_start: string;
+  employees: EmployeeWeekLoad[];
+}

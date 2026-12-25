@@ -1,5 +1,8 @@
 import { ApiError, type PortfolioRepository } from "@/lib/repository";
 import type {
+  Assignment,
+  AssignmentInput,
+  AssignmentPatch,
   Employee,
   EmployeeInput,
   EmployeePatch,
@@ -7,6 +10,7 @@ import type {
   Project,
   ProjectInput,
   ProjectPatch,
+  WeeklyLoad,
 } from "@/lib/types";
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
@@ -20,7 +24,7 @@ export interface ApiRepositoryOptions {
 export const DEFAULT_REQUEST_TIMEOUT_MS = 10_000;
 
 interface RequestOptions {
-  method: "GET" | "POST" | "PATCH";
+  method: "GET" | "POST" | "PATCH" | "DELETE";
   body?: unknown;
 }
 
@@ -80,6 +84,15 @@ async function toApiError(response: Response): Promise<ApiError> {
     );
   }
 
+  if (response.status === 409) {
+    return new ApiError(
+      typeof detail === "string" && detail.length > 0
+        ? detail
+        : "An assignment already exists for this employee, project and week.",
+      { status: response.status },
+    );
+  }
+
   if (response.status >= 500) {
     const suffix = typeof detail === "string" && detail.length > 0 ? ` ${detail}` : "";
     return new ApiError(`The API returned an error (status ${response.status}).${suffix}`, {
@@ -133,9 +146,13 @@ export function createApiRepository({
     }
 
     if (!response.ok) throw await toApiError(response);
+    if (response.status === 204) return undefined as T;
+
+    const text = await response.text();
+    if (text.trim().length === 0) return undefined as T;
 
     try {
-      return (await response.json()) as T;
+      return JSON.parse(text) as T;
     } catch (cause) {
       throw new ApiError(
         `The API returned an unreadable response (status ${response.status}).`,
@@ -158,5 +175,18 @@ export function createApiRepository({
       request<Employee>("/employees", { method: "POST", body: input }),
     updateEmployee: (id, patch: EmployeePatch) =>
       request<Employee>(`/employees/${id}`, { method: "PATCH", body: patch }),
+    listAssignments: (weekStart) =>
+      request<Assignment[]>(`/assignments?week_start=${encodeURIComponent(weekStart)}`, {
+        method: "GET",
+      }),
+    createAssignment: (input: AssignmentInput) =>
+      request<Assignment>("/assignments", { method: "POST", body: input }),
+    updateAssignment: (id, patch: AssignmentPatch) =>
+      request<Assignment>(`/assignments/${id}`, { method: "PATCH", body: patch }),
+    deleteAssignment: (id) => request<void>(`/assignments/${id}`, { method: "DELETE" }),
+    getWeeklyLoad: (weekStart) =>
+      request<WeeklyLoad>(`/resource-load?week_start=${encodeURIComponent(weekStart)}`, {
+        method: "GET",
+      }),
   };
 }

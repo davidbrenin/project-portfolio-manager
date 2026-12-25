@@ -3,9 +3,16 @@
  * Used only when NEXT_PUBLIC_DATA_SOURCE=fixtures. The UI labels this mode so
  * fixture data is never mistaken for backend data.
  */
+import { isMonday } from "@/lib/dates";
 import { ApiError, type PortfolioRepository } from "@/lib/repository";
-import type { Employee, Project } from "@/lib/types";
-import { validateEmployeeInput, validateProjectInput } from "@/lib/validation";
+import { buildWeeklyLoad } from "@/lib/resource-load";
+import type { Assignment, Employee, Project } from "@/lib/types";
+import {
+  isIsoDate,
+  validateAssignmentInput,
+  validateEmployeeInput,
+  validateProjectInput,
+} from "@/lib/validation";
 
 export const FIXTURE_NOTICE =
   "These fictional demo records are bundled with the frontend, not loaded from the API. Changes stay in memory and reset on reload.";
@@ -71,10 +78,21 @@ const SEED_EMPLOYEES: Employee[] = [
   { id: 5, name: "James Reed", role: "Project Manager", weekly_capacity_hours: 40 },
 ];
 
+const SEED_ASSIGNMENTS: Assignment[] = [
+  { id: 1, project_id: 1, employee_id: 1, week_start: "2027-01-11", hours: 30 },
+  { id: 2, project_id: 3, employee_id: 1, week_start: "2027-01-11", hours: 25 },
+  { id: 3, project_id: 1, employee_id: 3, week_start: "2027-01-11", hours: 30 },
+  { id: 4, project_id: 2, employee_id: 4, week_start: "2027-01-11", hours: 30 },
+  { id: 5, project_id: 4, employee_id: 2, week_start: "2027-01-11", hours: 20 },
+  { id: 6, project_id: 5, employee_id: 5, week_start: "2027-01-11", hours: 12 },
+  { id: 7, project_id: 3, employee_id: 2, week_start: "2027-01-11", hours: 20 },
+];
+
 export interface FixtureRepositoryOptions {
   latencyMs?: number;
   projects?: Project[];
   employees?: Employee[];
+  assignments?: Assignment[];
 }
 
 function cloneRecord<T>(record: T): T {
@@ -89,6 +107,7 @@ export function createFixtureRepository(options: FixtureRepositoryOptions = {}):
   const latencyMs = options.latencyMs ?? 120;
   const projects = structuredClone(options.projects ?? SEED_PROJECTS);
   const employees = structuredClone(options.employees ?? SEED_EMPLOYEES);
+  const assignments = structuredClone(options.assignments ?? SEED_ASSIGNMENTS);
 
   const settle = () =>
     new Promise<void>((resolve) => {
@@ -105,6 +124,52 @@ export function createFixtureRepository(options: FixtureRepositoryOptions = {}):
     const employee = employees.find((record) => record.id === id);
     if (!employee) throw new ApiError(`Employee ${id} was not found.`, { status: 404 });
     return employee;
+  }
+
+  function findAssignment(id: number): Assignment {
+    const assignment = assignments.find((record) => record.id === id);
+    if (!assignment) throw new ApiError(`Assignment ${id} was not found.`, { status: 404 });
+    return assignment;
+  }
+
+  function assertWeekStart(weekStart: string): void {
+    if (!isIsoDate(weekStart)) {
+      const message = "Week start must be a valid date in YYYY-MM-DD format.";
+      throw new ApiError(message, { status: 422, fieldErrors: { week_start: message } });
+    }
+    if (!isMonday(weekStart)) {
+      const message = "Week start must be a Monday.";
+      throw new ApiError(message, { status: 422, fieldErrors: { week_start: message } });
+    }
+  }
+
+  function assertAssignmentValid(candidate: Assignment, ignoreId?: number): void {
+    const errors = validateAssignmentInput(candidate);
+    if (Object.keys(errors).length > 0) {
+      throw new ApiError("The fixture store rejected the assignment.", {
+        status: 422,
+        fieldErrors: errors,
+      });
+    }
+    if (!employees.some((employee) => employee.id === candidate.employee_id)) {
+      throw new ApiError(`Employee ${candidate.employee_id} was not found.`, { status: 404 });
+    }
+    if (!projects.some((project) => project.id === candidate.project_id)) {
+      throw new ApiError(`Project ${candidate.project_id} was not found.`, { status: 404 });
+    }
+    const duplicate = assignments.find(
+      (assignment) =>
+        assignment.employee_id === candidate.employee_id &&
+        assignment.project_id === candidate.project_id &&
+        assignment.week_start === candidate.week_start &&
+        assignment.id !== ignoreId,
+    );
+    if (duplicate) {
+      throw new ApiError(
+        "An assignment already exists for this employee, project and week.",
+        { status: 409 },
+      );
+    }
   }
 
   return {
@@ -190,6 +255,44 @@ export function createFixtureRepository(options: FixtureRepositoryOptions = {}):
       }
       employees[employees.indexOf(current)] = candidate;
       return cloneRecord(candidate);
+    },
+
+    async listAssignments(weekStart) {
+      await settle();
+      assertWeekStart(weekStart);
+      return assignments
+        .filter((assignment) => assignment.week_start === weekStart)
+        .sort((left, right) => left.id - right.id)
+        .map(cloneRecord);
+    },
+
+    async createAssignment(input) {
+      await settle();
+      const assignment: Assignment = { ...cloneRecord(input), id: nextId(assignments) };
+      assertAssignmentValid(assignment);
+      assignments.push(assignment);
+      return cloneRecord(assignment);
+    },
+
+    async updateAssignment(id, patch) {
+      await settle();
+      const current = findAssignment(id);
+      const candidate: Assignment = { ...current, ...cloneRecord(patch), id: current.id };
+      assertAssignmentValid(candidate, current.id);
+      assignments[assignments.indexOf(current)] = candidate;
+      return cloneRecord(candidate);
+    },
+
+    async deleteAssignment(id) {
+      await settle();
+      const current = findAssignment(id);
+      assignments.splice(assignments.indexOf(current), 1);
+    },
+
+    async getWeeklyLoad(weekStart) {
+      await settle();
+      assertWeekStart(weekStart);
+      return buildWeeklyLoad({ weekStart, employees, projects, assignments });
     },
   };
 }
