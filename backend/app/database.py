@@ -34,6 +34,11 @@ CREATE TABLE IF NOT EXISTS assignments (
 
 CREATE UNIQUE INDEX IF NOT EXISTS ux_assignments_employee_project_week
     ON assignments (employee_id, project_id, week_start);
+
+CREATE TABLE IF NOT EXISTS app_metadata (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 """
 
 

@@ -43,13 +43,17 @@ def main(argv: list[str] | None = None) -> int:
         if args.reset:
             result = seed.reset_database(connection, settings.seed_dir)
         else:
-            result = seed.seed_database(connection, settings.seed_dir)
+            result = seed.ensure_seeded(connection, settings.seed_dir)
     except (sqlite3.Error, ValidationError, ValueError) as exc:
         # The transaction was rolled back, so previously stored data is unchanged.
         print(f"{action} failed, existing data kept: {exc}", file=sys.stderr)
         return 1
     finally:
         connection.close()
+
+    if result is None:
+        print(f"Seed data already initialized at {settings.db_path}; nothing to do")
+        return 0
 
     print(f"{action} database at {settings.db_path}: {result.summary()}")
     return 0

@@ -23,8 +23,11 @@ async def lifespan(app: FastAPI):
     try:
         database.init_schema(connection)
         if settings.auto_seed:
-            result = seed.seed_database(connection, settings.seed_dir)
-            logger.info("Seed check complete: %s", result.summary())
+            result = seed.ensure_seeded(connection, settings.seed_dir)
+            if result is None:
+                logger.info("Seed data already initialized; startup seeding skipped")
+            else:
+                logger.info("Seed data initialized: %s", result.summary())
     finally:
         connection.close()
     yield

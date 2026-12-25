@@ -1,4 +1,4 @@
-"""Idempotent seed loading and explicit demo reset."""
+"""Seed loading, the initialization marker and the explicit demo reset."""
 
 from __future__ import annotations
 
@@ -6,11 +6,14 @@ import json
 import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 
 from app.models import repository
 from app.models.resources import AssignmentSeed
 from app.models.schemas import EmployeeSeed, ProjectSeed
+
+SEED_MARKER = "seed_initialized"
 
 
 @dataclass
@@ -75,39 +78,59 @@ def _insert_seed_rows(
     connection: sqlite3.Connection,
     rows: dict[str, list[tuple[dict, int]]],
 ) -> SeedResult:
-    """Insert seed records into an empty table; leave a populated table untouched.
-
-    Seeding only while a table is empty keeps the demo data stable without
-    resurrecting records the manager deleted. The reset command restores them.
-    """
+    """Insert the seed records that are missing; existing rows are never modified."""
     result = SeedResult()
     for table, insert in (
         ("projects", repository.insert_project),
         ("employees", repository.insert_employee),
         ("assignments", repository.insert_assignment),
     ):
-        if repository.count_rows(connection, table) == 0:
-            inserted, skipped = _seed_rows(connection, rows[table], insert)
-        else:
-            inserted, skipped = 0, len(rows[table])
-        result.inserted[table], result.skipped[table] = inserted, skipped
+        result.inserted[table], result.skipped[table] = _seed_rows(connection, rows[table], insert)
     return result
 
 
+def _mark_initialized(connection: sqlite3.Connection) -> None:
+    repository.set_metadata(connection, SEED_MARKER, datetime.now(UTC).isoformat())
+
+
 def seed_database(connection: sqlite3.Connection, seed_dir: Path) -> SeedResult:
-    """Load supplied seed records into empty tables. Existing rows are never modified."""
+    """Insert missing seed records without touching existing rows.
+
+    Maintenance helper. Startup and the seed command use :func:`ensure_seeded`,
+    which refuses to run on a database that was already initialized.
+    """
     rows = _load_seed_rows(seed_dir)
     with connection:
         result = _insert_seed_rows(connection, rows)
     return result
 
 
+def ensure_seeded(connection: sqlite3.Connection, seed_dir: Path) -> SeedResult | None:
+    """Seed a database that the loader has never initialized.
+
+    A persisted marker separates a new database from an existing one whose tables a
+    manager emptied on purpose, so a restart never restores deleted records. The
+    marker is written in the same transaction as the records. Databases created
+    before the marker existed hold data but no marker; they are filled per record
+    (only genuinely missing seed rows are added) and gain the marker then.
+
+    Returns ``None`` when the database was already initialized.
+    """
+    if repository.get_metadata(connection, SEED_MARKER) is not None:
+        return None
+    rows = _load_seed_rows(seed_dir)
+    with connection:
+        result = _insert_seed_rows(connection, rows)
+        _mark_initialized(connection)
+    return result
+
+
 def reset_database(connection: sqlite3.Connection, seed_dir: Path) -> SeedResult:
     """Delete all rows and restore the supplied seed records atomically.
 
-    Seed files are validated before anything is deleted, and the deletes plus the
-    inserts share one transaction. A failed restoration therefore rolls back to the
-    data that existed before the reset.
+    Seed files are validated before anything is deleted, and the deletes, the
+    inserts and the initialization marker share one transaction. A failed
+    restoration therefore rolls back to the data that existed before the reset.
     """
     rows = _load_seed_rows(seed_dir)
     with connection:
@@ -115,4 +138,5 @@ def reset_database(connection: sqlite3.Connection, seed_dir: Path) -> SeedResult
         connection.execute("DELETE FROM projects")
         connection.execute("DELETE FROM employees")
         result = _insert_seed_rows(connection, rows)
+        _mark_initialized(connection)
     return result

@@ -26,9 +26,9 @@ source .venv/bin/activate
 uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-On startup the backend creates or upgrades the SQLite schema and loads the seed
-records into empty tables. The API is then available at `http://127.0.0.1:8000`
-with interactive docs at `http://127.0.0.1:8000/docs`.
+On startup the backend creates or upgrades the SQLite schema and seeds the demo data
+if the database was never initialized. The API is then available at
+`http://127.0.0.1:8000` with interactive docs at `http://127.0.0.1:8000/docs`.
 
 Quick check:
 
@@ -44,18 +44,23 @@ Seed files are read from `data/seed` and are never modified by the backend.
 ```bash
 cd backend
 source .venv/bin/activate
-python scripts/seed.py           # fill empty tables with the seed records
+python scripts/seed.py           # initialize the demo data once
 python scripts/seed.py --reset   # delete all rows and restore the seed records
 ```
 
-Seeding is idempotent per table: a table that already holds rows is left untouched,
-so repeated runs create no duplicates, preserve edits and do not resurrect records a
-manager deleted. A table that was emptied, for example after deleting every
-assignment, is refilled by the next seed run or startup. Use the reset command to
-restore the documented demo scenario at any time.
+Seeding runs once per database. The first start, or the first `scripts/seed.py` run,
+loads the seed records and stores a `seed_initialized` marker in the `app_metadata`
+table, inside the same transaction as the rows. Later starts see the marker and leave
+the database alone, so records a manager deleted stay deleted, including the last
+assignment of a week or the last row of a table.
 
-Reset is atomic. The seed files are read and validated before anything is deleted,
-and the deletes plus the inserts run in a single transaction, so a failed
+Databases created by milestone 1 hold data but no marker. Their first start after the
+upgrade writes the marker and fills only the seed rows that are genuinely missing,
+without duplicating or overwriting anything that is already stored.
+
+Reset is atomic and restores the documented demo scenario. The seed files are read and
+validated before anything is deleted, the deletes and inserts share one transaction,
+and the marker is kept, so a reset result survives the next restart. A failed
 restoration rolls back and leaves the previous data untouched.
 
 ## Tests
@@ -88,7 +93,7 @@ the variables directly. Defaults work for local development.
 | `PORTFOLIO_DB_PATH` | `backend/portfolio.db` | SQLite file location |
 | `PORTFOLIO_SEED_DIR` | `<repo>/data/seed` | Seed JSON directory |
 | `PORTFOLIO_FRONTEND_ORIGIN` | `http://localhost:3000` | Single CORS origin |
-| `PORTFOLIO_AUTO_SEED` | `1` | Load seed records into empty tables at startup |
+| `PORTFOLIO_AUTO_SEED` | `1` | Seed a database with no initialization marker |
 
 Relative paths resolve from the current working directory.
 
@@ -154,7 +159,7 @@ wants blank roles accepted.
 backend/
   app/
     config.py         settings from environment variables
-    database.py       SQLite connection, schema and constraints
+    database.py       SQLite connection, schema, constraints and metadata table
     dependencies.py   request-scoped database connection
     main.py           app factory, CORS and startup seeding
     models/           pydantic schemas (projects, employees, assignments) and SQL repository
