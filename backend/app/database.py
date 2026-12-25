@@ -29,7 +29,15 @@ CREATE TABLE IF NOT EXISTS assignments (
     project_id INTEGER NOT NULL REFERENCES projects (id),
     employee_id INTEGER NOT NULL REFERENCES employees (id),
     week_start TEXT NOT NULL,
-    hours INTEGER NOT NULL CHECK (hours >= 0)
+    hours INTEGER NOT NULL CHECK (hours BETWEEN 1 AND 168)
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS ux_assignments_employee_project_week
+    ON assignments (employee_id, project_id, week_start);
+
+CREATE TABLE IF NOT EXISTS app_metadata (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
 );
 """
 

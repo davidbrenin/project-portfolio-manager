@@ -89,3 +89,41 @@ def test_concurrent_write_requests_are_all_persisted(client):
     assert [response.status_code for response in responses] == [201] * 8
     names = {project["name"] for project in client.get("/projects").json()}
     assert {f"Concurrent {index}" for index in range(8)} <= names
+
+
+def test_init_schema_restores_unique_index_on_existing_database(db_path: Path):
+    connection = database.connect(db_path)
+    try:
+        database.init_schema(connection)
+        with connection:
+            connection.execute("DROP INDEX ux_assignments_employee_project_week")
+            repository.insert_project(
+                connection,
+                {
+                    "name": "Project",
+                    "budget_cents": 1,
+                    "forecast_cost_cents": 1,
+                    "start_date": "2027-01-01",
+                    "deadline": "2027-01-02",
+                    "priority": "low",
+                    "progress": 0,
+                },
+            )
+            repository.insert_employee(
+                connection, {"name": "Person", "role": "Role", "weekly_capacity_hours": 40}
+            )
+            repository.insert_assignment(
+                connection,
+                {"project_id": 1, "employee_id": 1, "week_start": "2027-01-11", "hours": 10},
+            )
+
+        database.init_schema(connection)
+
+        index = connection.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'index' "
+            "AND name = 'ux_assignments_employee_project_week'"
+        ).fetchone()
+        assert index is not None
+        assert len(repository.list_assignments(connection)) == 1
+    finally:
+        connection.close()

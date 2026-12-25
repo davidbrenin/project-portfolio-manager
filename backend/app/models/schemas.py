@@ -62,7 +62,7 @@ class ProjectPatch(BaseModel):
 
     @model_validator(mode="after")
     def _validate_patch(self) -> "ProjectPatch":
-        _require_editable_subset(self)
+        require_editable_subset(self)
         return self
 
 
@@ -97,7 +97,7 @@ class EmployeePatch(BaseModel):
 
     @model_validator(mode="after")
     def _validate_patch(self) -> "EmployeePatch":
-        _require_editable_subset(self)
+        require_editable_subset(self)
         return self
 
 
@@ -109,17 +109,7 @@ class EmployeeSeed(EmployeeCreate):
     id: int = Field(gt=0)
 
 
-class AssignmentSeed(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    id: int = Field(gt=0)
-    project_id: int = Field(gt=0)
-    employee_id: int = Field(gt=0)
-    week_start: date
-    hours: int = Field(ge=0)
-
-
-def _require_editable_subset(patch: BaseModel) -> None:
+def require_editable_subset(patch: BaseModel) -> None:
     """Reject empty patches and explicit nulls for provided fields."""
     provided = patch.model_fields_set
     if not provided:

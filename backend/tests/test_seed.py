@@ -296,3 +296,306 @@ def test_seed_script_failure_keeps_existing_data(tmp_path, seed_dir):
     assert len(projects_after) == 5
     assert projects_after[0]["name"] == "Edited Before Failed Reset"
     assert len(assignments_after) == 7
+
+
+def test_startup_does_not_resurrect_deleted_seed_records(settings):
+    with TestClient(create_app(settings)) as first_client:
+        assert first_client.delete("/assignments/1").status_code == 204
+        assert first_client.delete("/assignments/6").status_code == 204
+
+    connection = database.connect(settings.db_path)
+    try:
+        with connection:
+            connection.execute("DELETE FROM employees WHERE id = 5")
+    finally:
+        connection.close()
+
+    with TestClient(create_app(settings)) as second_client:
+        assignment_ids = [
+            row["id"]
+            for row in second_client.get(
+                "/assignments", params={"week_start": "2027-01-11"}
+            ).json()
+        ]
+        employee_ids = [row["id"] for row in second_client.get("/employees").json()]
+
+    assert assignment_ids == [2, 3, 4, 5, 7]
+    assert employee_ids == [1, 2, 3, 4]
+
+
+def test_seed_database_helper_fills_missing_rows(settings, seed_dir):
+    with TestClient(create_app(settings)) as client:
+        for assignment_id in range(1, 8):
+            assert client.delete(f"/assignments/{assignment_id}").status_code == 204
+
+    connection = database.connect(settings.db_path)
+    try:
+        result = seed.seed_database(connection, seed_dir)
+        assignments = repository.list_assignments(connection)
+        projects = repository.list_projects(connection)
+    finally:
+        connection.close()
+
+    assert result.inserted == {"projects": 0, "employees": 0, "assignments": 7}
+    assert result.skipped == {"projects": 5, "employees": 5, "assignments": 0}
+    assert len(assignments) == 7
+    assert len(projects) == 5
+
+
+MILESTONE_1_SCHEMA = """
+CREATE TABLE IF NOT EXISTS projects (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    budget_cents INTEGER NOT NULL CHECK (budget_cents >= 0),
+    forecast_cost_cents INTEGER NOT NULL CHECK (forecast_cost_cents >= 0),
+    start_date TEXT NOT NULL,
+    deadline TEXT NOT NULL,
+    priority TEXT NOT NULL CHECK (priority IN ('high', 'medium', 'low')),
+    progress INTEGER NOT NULL CHECK (progress BETWEEN 0 AND 100)
+);
+
+CREATE TABLE IF NOT EXISTS employees (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    role TEXT NOT NULL,
+    weekly_capacity_hours INTEGER NOT NULL CHECK (weekly_capacity_hours BETWEEN 1 AND 168)
+);
+
+CREATE TABLE IF NOT EXISTS assignments (
+    id INTEGER PRIMARY KEY,
+    project_id INTEGER NOT NULL REFERENCES projects (id),
+    employee_id INTEGER NOT NULL REFERENCES employees (id),
+    week_start TEXT NOT NULL,
+    hours INTEGER NOT NULL CHECK (hours >= 0)
+);
+"""
+
+
+def test_startup_writes_the_initialization_marker_once(settings):
+    connection = database.connect(settings.db_path)
+    try:
+        database.init_schema(connection)
+        assert repository.get_metadata(connection, seed.SEED_MARKER) is None
+    finally:
+        connection.close()
+
+    with TestClient(create_app(settings)):
+        pass
+
+    connection = database.connect(settings.db_path)
+    try:
+        first_marker = repository.get_metadata(connection, seed.SEED_MARKER)
+    finally:
+        connection.close()
+    assert first_marker is not None
+
+    with TestClient(create_app(settings)):
+        pass
+
+    connection = database.connect(settings.db_path)
+    try:
+        assert repository.get_metadata(connection, seed.SEED_MARKER) == first_marker
+    finally:
+        connection.close()
+
+
+def test_startup_keeps_an_intentionally_emptied_assignments_table_empty(settings):
+    with TestClient(create_app(settings)) as client:
+        for assignment_id in range(1, 8):
+            assert client.delete(f"/assignments/{assignment_id}").status_code == 204
+        assert client.get("/assignments", params={"week_start": "2027-01-11"}).json() == []
+
+    with TestClient(create_app(settings)) as restarted:
+        assert restarted.get("/assignments", params={"week_start": "2027-01-11"}).json() == []
+        load = restarted.get("/resource-load", params={"week_start": "2027-01-11"}).json()
+        assert len(restarted.get("/projects").json()) == 5
+        assert len(restarted.get("/employees").json()) == 5
+
+    assert [employee["assigned_hours"] for employee in load["employees"]] == [0, 0, 0, 0, 0]
+    assert all(employee["assignments"] == [] for employee in load["employees"])
+
+
+def test_startup_adopts_a_milestone_1_database_unchanged(settings, seed_dir):
+    connection = database.connect(settings.db_path)
+    try:
+        connection.executescript(MILESTONE_1_SCHEMA)
+        seed.seed_database(connection, seed_dir)
+        with connection:
+            connection.execute("DELETE FROM assignments WHERE id = 7")
+            connection.execute("UPDATE projects SET name = 'Renamed Before Upgrade' WHERE id = 1")
+    finally:
+        connection.close()
+
+    with TestClient(create_app(settings)) as client:
+        assignments = client.get("/assignments", params={"week_start": "2027-01-11"}).json()
+        projects = client.get("/projects").json()
+        assert len(client.get("/employees").json()) == 5
+
+    assert [assignment["id"] for assignment in assignments] == [1, 2, 3, 4, 5, 6]
+    assert projects[0]["name"] == "Renamed Before Upgrade"
+
+    connection = database.connect(settings.db_path)
+    try:
+        assert repository.get_metadata(connection, seed.SEED_MARKER) is not None
+        index = connection.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'index' "
+            "AND name = 'ux_assignments_employee_project_week'"
+        ).fetchone()
+        assert index is not None
+    finally:
+        connection.close()
+
+    with TestClient(create_app(settings)) as client:
+        for assignment_id in (1, 2, 3, 4, 5, 6):
+            assert client.delete(f"/assignments/{assignment_id}").status_code == 204
+
+    with TestClient(create_app(settings)) as restarted:
+        assert restarted.get("/assignments", params={"week_start": "2027-01-11"}).json() == []
+
+
+def test_reset_restores_records_and_survives_restart(settings, seed_dir):
+    with TestClient(create_app(settings)) as client:
+        for assignment_id in range(1, 8):
+            assert client.delete(f"/assignments/{assignment_id}").status_code == 204
+
+    connection = database.connect(settings.db_path)
+    try:
+        result = seed.reset_database(connection, seed_dir)
+        assert result.inserted == {"projects": 5, "employees": 5, "assignments": 7}
+        assert repository.get_metadata(connection, seed.SEED_MARKER) is not None
+    finally:
+        connection.close()
+
+    with TestClient(create_app(settings)) as restarted:
+        assert len(restarted.get("/assignments", params={"week_start": "2027-01-11"}).json()) == 7
+
+
+def test_seed_script_is_a_no_op_once_initialized(tmp_path, seed_dir):
+    db_path = tmp_path / "script-marker.db"
+    script = Path(__file__).resolve().parents[1] / "scripts" / "seed.py"
+    environment = {
+        **os.environ,
+        "PORTFOLIO_DB_PATH": str(db_path),
+        "PORTFOLIO_SEED_DIR": str(seed_dir),
+    }
+
+    first = subprocess.run(
+        [sys.executable, str(script)], env=environment, capture_output=True, text=True, check=False
+    )
+    assert first.returncode == 0, first.stderr
+    assert "inserted [projects=5, employees=5, assignments=7]" in first.stdout
+
+    connection = database.connect(db_path)
+    try:
+        with connection:
+            connection.execute("DELETE FROM assignments")
+    finally:
+        connection.close()
+
+    second = subprocess.run(
+        [sys.executable, str(script)], env=environment, capture_output=True, text=True, check=False
+    )
+    assert second.returncode == 0, second.stderr
+    assert "already initialized" in second.stdout
+
+    connection = database.connect(db_path)
+    try:
+        assert repository.list_assignments(connection) == []
+    finally:
+        connection.close()
+
+    reset = subprocess.run(
+        [sys.executable, str(script), "--reset"],
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert reset.returncode == 0, reset.stderr
+    assert "inserted [projects=5, employees=5, assignments=7]" in reset.stdout
+
+    connection = database.connect(db_path)
+    try:
+        assert len(repository.list_assignments(connection)) == 7
+    finally:
+        connection.close()
+
+
+def _create_unmarked_database(db_path: Path, seed_dir: Path) -> None:
+    """Simulate a database written before the initialization marker existed."""
+    connection = database.connect(db_path)
+    try:
+        connection.executescript(MILESTONE_1_SCHEMA)
+        seed.seed_database(connection, seed_dir)
+    finally:
+        connection.close()
+
+
+def test_startup_adopts_existing_database_with_assignment_recreated_under_new_id(settings, seed_dir):
+    _create_unmarked_database(settings.db_path, seed_dir)
+
+    connection = database.connect(settings.db_path)
+    try:
+        with connection:
+            connection.execute("DELETE FROM assignments WHERE id = 2")
+            connection.execute(
+                "INSERT INTO assignments (id, project_id, employee_id, week_start, hours) "
+                "VALUES (8, 3, 1, '2027-01-11', 25)"
+            )
+    finally:
+        connection.close()
+
+    with TestClient(create_app(settings)) as client:
+        assignments = client.get("/assignments", params={"week_start": "2027-01-11"}).json()
+        alex = client.get("/resource-load", params={"week_start": "2027-01-11"}).json()["employees"][0]
+
+    assert [assignment["id"] for assignment in assignments] == [1, 3, 4, 5, 6, 7, 8]
+    assert alex["assigned_hours"] == 55
+    assert alex["overload_hours"] == 15
+    assert [(row["assignment_id"], row["hours"]) for row in alex["assignments"]] == [(1, 30), (8, 25)]
+
+    connection = database.connect(settings.db_path)
+    try:
+        assert repository.get_metadata(connection, seed.SEED_MARKER) is not None
+        assert len(repository.list_assignments(connection)) == 7
+    finally:
+        connection.close()
+
+
+def test_startup_adopts_existing_database_with_all_assignments_deleted(settings, seed_dir):
+    _create_unmarked_database(settings.db_path, seed_dir)
+
+    connection = database.connect(settings.db_path)
+    try:
+        with connection:
+            connection.execute("DELETE FROM assignments")
+    finally:
+        connection.close()
+
+    with TestClient(create_app(settings)) as client:
+        assert client.get("/assignments", params={"week_start": "2027-01-11"}).json() == []
+        assert len(client.get("/projects").json()) == 5
+        assert len(client.get("/employees").json()) == 5
+
+    connection = database.connect(settings.db_path)
+    try:
+        assert repository.get_metadata(connection, seed.SEED_MARKER) is not None
+        assert repository.list_assignments(connection) == []
+    finally:
+        connection.close()
+
+    with TestClient(create_app(settings)) as restarted:
+        assert restarted.get("/assignments", params={"week_start": "2027-01-11"}).json() == []
+
+
+def test_startup_seeds_a_fresh_database(settings):
+    with TestClient(create_app(settings)) as client:
+        assert len(client.get("/projects").json()) == 5
+        assert len(client.get("/employees").json()) == 5
+        assert len(client.get("/assignments", params={"week_start": "2027-01-11"}).json()) == 7
+
+    connection = database.connect(settings.db_path)
+    try:
+        assert repository.get_metadata(connection, seed.SEED_MARKER) is not None
+    finally:
+        connection.close()
