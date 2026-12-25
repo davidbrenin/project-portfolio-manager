@@ -54,9 +54,12 @@ table, inside the same transaction as the rows. Later starts see the marker and 
 the database alone, so records a manager deleted stay deleted, including the last
 assignment of a week or the last row of a table.
 
-Databases created by milestone 1 hold data but no marker. Their first start after the
-upgrade writes the marker and fills only the seed rows that are genuinely missing,
-without duplicating or overwriting anything that is already stored.
+A database that already holds records but has no marker was created by milestone 1 or
+by milestone 2 before the marker existed. Its first start after the upgrade adopts it
+exactly as it stands: the marker and any new schema objects are added, and no record is
+inserted, updated or deleted. That keeps edited data, deliberately deleted rows and
+assignments that were recreated under another ID intact; only a database with no
+records at all is seeded automatically.
 
 Reset is atomic and restores the documented demo scenario. The seed files are read and
 validated before anything is deleted, the deletes and inserts share one transaction,
@@ -93,7 +96,7 @@ the variables directly. Defaults work for local development.
 | `PORTFOLIO_DB_PATH` | `backend/portfolio.db` | SQLite file location |
 | `PORTFOLIO_SEED_DIR` | `<repo>/data/seed` | Seed JSON directory |
 | `PORTFOLIO_FRONTEND_ORIGIN` | `http://localhost:3000` | Single CORS origin |
-| `PORTFOLIO_AUTO_SEED` | `1` | Seed a database with no initialization marker |
+| `PORTFOLIO_AUTO_SEED` | `1` | Seed a database that holds no records yet |
 
 Relative paths resolve from the current working directory.
 

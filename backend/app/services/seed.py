@@ -8,12 +8,16 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Literal
 
 from app.models import repository
 from app.models.resources import AssignmentSeed
 from app.models.schemas import EmployeeSeed, ProjectSeed
 
 SEED_MARKER = "seed_initialized"
+DATA_TABLES = ("projects", "employees", "assignments")
+
+SeedStatus = Literal["seeded", "existing_data_kept", "already_initialized"]
 
 
 @dataclass
@@ -93,6 +97,25 @@ def _mark_initialized(connection: sqlite3.Connection) -> None:
     repository.set_metadata(connection, SEED_MARKER, datetime.now(UTC).isoformat())
 
 
+def _has_rows(connection: sqlite3.Connection) -> bool:
+    return any(repository.count_rows(connection, table) for table in DATA_TABLES)
+
+
+@dataclass(frozen=True)
+class SeedOutcome:
+    """What the initialization check decided to do."""
+
+    status: SeedStatus
+    result: SeedResult | None = None
+
+    def summary(self) -> str:
+        if self.status == "seeded" and self.result is not None:
+            return f"seeded: {self.result.summary()}"
+        if self.status == "existing_data_kept":
+            return "existing data kept, database marked initialized"
+        return "already initialized, nothing to do"
+
+
 def seed_database(connection: sqlite3.Connection, seed_dir: Path) -> SeedResult:
     """Insert missing seed records without touching existing rows.
 
@@ -105,24 +128,30 @@ def seed_database(connection: sqlite3.Connection, seed_dir: Path) -> SeedResult:
     return result
 
 
-def ensure_seeded(connection: sqlite3.Connection, seed_dir: Path) -> SeedResult | None:
+def ensure_seeded(connection: sqlite3.Connection, seed_dir: Path) -> SeedOutcome:
     """Seed a database that the loader has never initialized.
 
-    A persisted marker separates a new database from an existing one whose tables a
-    manager emptied on purpose, so a restart never restores deleted records. The
-    marker is written in the same transaction as the records. Databases created
-    before the marker existed hold data but no marker; they are filled per record
-    (only genuinely missing seed rows are added) and gain the marker then.
+    A persisted marker separates a new database from an existing one whose records a
+    manager changed or deleted, so a restart never restores anything.
 
-    Returns ``None`` when the database was already initialized.
+    A database that holds records but no marker predates the marker. It is adopted
+    exactly as it stands and only marked initialized: records may already have been
+    edited or deleted, and a deleted seed assignment may exist under another ID, so
+    inserting seed rows could recreate data or violate the unique assignment rule.
+    Only a database with no records at all is seeded.
     """
     if repository.get_metadata(connection, SEED_MARKER) is not None:
-        return None
+        return SeedOutcome("already_initialized")
+    if _has_rows(connection):
+        with connection:
+            _mark_initialized(connection)
+        return SeedOutcome("existing_data_kept")
+
     rows = _load_seed_rows(seed_dir)
     with connection:
         result = _insert_seed_rows(connection, rows)
         _mark_initialized(connection)
-    return result
+    return SeedOutcome("seeded", result)
 
 
 def reset_database(connection: sqlite3.Connection, seed_dir: Path) -> SeedResult:

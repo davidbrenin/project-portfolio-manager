@@ -17,6 +17,10 @@ EMPLOYEE_COLUMNS = ("name", "role", "weekly_capacity_hours")
 ASSIGNMENT_COLUMNS = ("project_id", "employee_id", "week_start", "hours")
 
 
+def count_rows(connection: sqlite3.Connection, table: str) -> int:
+    return int(connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0])
+
+
 def get_metadata(connection: sqlite3.Connection, key: str) -> str | None:
     row = connection.execute("SELECT value FROM app_metadata WHERE key = ?", (key,)).fetchone()
     return None if row is None else row["value"]
