@@ -1,0 +1,114 @@
+"""SQL persistence for projects, employees and assignments."""
+
+from __future__ import annotations
+
+import sqlite3
+
+PROJECT_COLUMNS = (
+    "name",
+    "budget_cents",
+    "forecast_cost_cents",
+    "start_date",
+    "deadline",
+    "priority",
+    "progress",
+)
+EMPLOYEE_COLUMNS = ("name", "role", "weekly_capacity_hours")
+ASSIGNMENT_COLUMNS = ("project_id", "employee_id", "week_start", "hours")
+
+
+def _placeholders(columns: tuple[str, ...]) -> str:
+    return ", ".join("?" for _ in columns)
+
+
+def _row_to_dict(row: sqlite3.Row | None) -> dict | None:
+    return None if row is None else dict(row)
+
+
+def _select(connection: sqlite3.Connection, table: str, columns: tuple[str, ...], record_id: int) -> dict | None:
+    row = connection.execute(
+        f"SELECT id, {', '.join(columns)} FROM {table} WHERE id = ?", (record_id,)
+    ).fetchone()
+    return _row_to_dict(row)
+
+
+def _insert(
+    connection: sqlite3.Connection,
+    table: str,
+    columns: tuple[str, ...],
+    data: dict,
+    record_id: int | None,
+) -> int | None:
+    """Insert a row, keeping the supplied id when given. Returns None on id conflict."""
+    values = [data[column] for column in columns]
+    if record_id is None:
+        cursor = connection.execute(
+            f"INSERT INTO {table} ({', '.join(columns)}) VALUES ({_placeholders(columns)})",
+            values,
+        )
+        return int(cursor.lastrowid)
+    cursor = connection.execute(
+        f"INSERT INTO {table} (id, {', '.join(columns)}) "
+        f"VALUES (?, {_placeholders(columns)}) ON CONFLICT (id) DO NOTHING",
+        [record_id, *values],
+    )
+    return record_id if cursor.rowcount == 1 else None
+
+
+def list_projects(connection: sqlite3.Connection) -> list[dict]:
+    rows = connection.execute(
+        f"SELECT id, {', '.join(PROJECT_COLUMNS)} FROM projects ORDER BY id"
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def get_project(connection: sqlite3.Connection, project_id: int) -> dict | None:
+    return _select(connection, "projects", PROJECT_COLUMNS, project_id)
+
+
+def insert_project(connection: sqlite3.Connection, data: dict, project_id: int | None = None) -> int | None:
+    return _insert(connection, "projects", PROJECT_COLUMNS, data, project_id)
+
+
+def update_project(connection: sqlite3.Connection, project_id: int, data: dict) -> dict | None:
+    assignments = ", ".join(f"{column} = ?" for column in PROJECT_COLUMNS)
+    connection.execute(
+        f"UPDATE projects SET {assignments} WHERE id = ?",
+        [data[column] for column in PROJECT_COLUMNS] + [project_id],
+    )
+    return get_project(connection, project_id)
+
+
+def list_employees(connection: sqlite3.Connection) -> list[dict]:
+    rows = connection.execute(
+        f"SELECT id, {', '.join(EMPLOYEE_COLUMNS)} FROM employees ORDER BY id"
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def get_employee(connection: sqlite3.Connection, employee_id: int) -> dict | None:
+    return _select(connection, "employees", EMPLOYEE_COLUMNS, employee_id)
+
+
+def insert_employee(connection: sqlite3.Connection, data: dict, employee_id: int | None = None) -> int | None:
+    return _insert(connection, "employees", EMPLOYEE_COLUMNS, data, employee_id)
+
+
+def update_employee(connection: sqlite3.Connection, employee_id: int, data: dict) -> dict | None:
+    assignments = ", ".join(f"{column} = ?" for column in EMPLOYEE_COLUMNS)
+    connection.execute(
+        f"UPDATE employees SET {assignments} WHERE id = ?",
+        [data[column] for column in EMPLOYEE_COLUMNS] + [employee_id],
+    )
+    return get_employee(connection, employee_id)
+
+
+def list_assignments(connection: sqlite3.Connection) -> list[dict]:
+    rows = connection.execute(
+        f"SELECT id, {', '.join(ASSIGNMENT_COLUMNS)} FROM assignments ORDER BY id"
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def insert_assignment(connection: sqlite3.Connection, data: dict, assignment_id: int | None = None) -> int | None:
+    return _insert(connection, "assignments", ASSIGNMENT_COLUMNS, data, assignment_id)
