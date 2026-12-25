@@ -296,3 +296,47 @@ def test_seed_script_failure_keeps_existing_data(tmp_path, seed_dir):
     assert len(projects_after) == 5
     assert projects_after[0]["name"] == "Edited Before Failed Reset"
     assert len(assignments_after) == 7
+
+
+def test_startup_does_not_resurrect_deleted_seed_records(settings):
+    with TestClient(create_app(settings)) as first_client:
+        assert first_client.delete("/assignments/1").status_code == 204
+        assert first_client.delete("/assignments/6").status_code == 204
+
+    connection = database.connect(settings.db_path)
+    try:
+        with connection:
+            connection.execute("DELETE FROM employees WHERE id = 5")
+    finally:
+        connection.close()
+
+    with TestClient(create_app(settings)) as second_client:
+        assignment_ids = [
+            row["id"]
+            for row in second_client.get(
+                "/assignments", params={"week_start": "2027-01-11"}
+            ).json()
+        ]
+        employee_ids = [row["id"] for row in second_client.get("/employees").json()]
+
+    assert assignment_ids == [2, 3, 4, 5, 7]
+    assert employee_ids == [1, 2, 3, 4]
+
+
+def test_seeding_fills_an_emptied_table_only(settings, seed_dir):
+    with TestClient(create_app(settings)) as client:
+        for assignment_id in range(1, 8):
+            assert client.delete(f"/assignments/{assignment_id}").status_code == 204
+
+    connection = database.connect(settings.db_path)
+    try:
+        result = seed.seed_database(connection, seed_dir)
+        assignments = repository.list_assignments(connection)
+        projects = repository.list_projects(connection)
+    finally:
+        connection.close()
+
+    assert result.inserted == {"projects": 0, "employees": 0, "assignments": 7}
+    assert result.skipped == {"projects": 5, "employees": 5, "assignments": 0}
+    assert len(assignments) == 7
+    assert len(projects) == 5

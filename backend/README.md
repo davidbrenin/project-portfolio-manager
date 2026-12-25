@@ -1,7 +1,8 @@
 # Backend — Project Portfolio Manager
 
-FastAPI + SQLite backend for milestone 1. It serves the project and employee routes
-in `docs/API_CONTRACT.md`, stores data in a local SQLite file and loads the
+FastAPI + SQLite backend for milestones 1 and 2. It serves the project, employee,
+assignment and weekly resource load routes in `docs/API_CONTRACT.md` and
+`docs/API_CONTRACT_M2.md`, stores data in a local SQLite file and loads the
 fictional records from `data/seed`. No model key or paid service is used.
 
 ## Requirements
@@ -25,9 +26,9 @@ source .venv/bin/activate
 uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-On startup the backend creates the SQLite schema and inserts any missing seed
-records. The API is then available at `http://127.0.0.1:8000` with interactive
-docs at `http://127.0.0.1:8000/docs`.
+On startup the backend creates or upgrades the SQLite schema and loads the seed
+records into empty tables. The API is then available at `http://127.0.0.1:8000`
+with interactive docs at `http://127.0.0.1:8000/docs`.
 
 Quick check:
 
@@ -43,13 +44,15 @@ Seed files are read from `data/seed` and are never modified by the backend.
 ```bash
 cd backend
 source .venv/bin/activate
-python scripts/seed.py           # insert missing seed records, keep existing edits
+python scripts/seed.py           # fill empty tables with the seed records
 python scripts/seed.py --reset   # delete all rows and restore the seed records
 ```
 
-Seeding is idempotent: records are inserted with their supplied IDs and existing
-rows are left untouched, so repeated runs create no duplicates and preserve edits.
-Assignments are seeded for later milestones; they have no routes in milestone 1.
+Seeding is idempotent per table: a table that already holds rows is left untouched,
+so repeated runs create no duplicates, preserve edits and do not resurrect records a
+manager deleted. A table that was emptied, for example after deleting every
+assignment, is refilled by the next seed run or startup. Use the reset command to
+restore the documented demo scenario at any time.
 
 Reset is atomic. The seed files are read and validated before anything is deleted,
 and the deletes plus the inserts run in a single transaction, so a failed
@@ -85,7 +88,7 @@ the variables directly. Defaults work for local development.
 | `PORTFOLIO_DB_PATH` | `backend/portfolio.db` | SQLite file location |
 | `PORTFOLIO_SEED_DIR` | `<repo>/data/seed` | Seed JSON directory |
 | `PORTFOLIO_FRONTEND_ORIGIN` | `http://localhost:3000` | Single CORS origin |
-| `PORTFOLIO_AUTO_SEED` | `1` | Insert missing seed records at startup |
+| `PORTFOLIO_AUTO_SEED` | `1` | Load seed records into empty tables at startup |
 
 Relative paths resolve from the current working directory.
 
@@ -102,6 +105,37 @@ Relative paths resolve from the current working directory.
 | POST | `/employees` | 201 with the created employee |
 | GET | `/employees/{id}` | employee or 404 |
 | PATCH | `/employees/{id}` | 200 with the updated employee |
+
+## Routes (milestone 2)
+
+| Method | Path | Result |
+|---|---|---|
+| GET | `/assignments?week_start=YYYY-MM-DD` | assignments for that week, ordered by ID |
+| POST | `/assignments` | 201 with the created assignment |
+| PATCH | `/assignments/{id}` | 200 with the updated assignment |
+| DELETE | `/assignments/{id}` | 204 with an empty body |
+| GET | `/resource-load?week_start=YYYY-MM-DD` | weekly load for every employee |
+
+`week_start` is required on both GET routes and must be a Monday; another weekday or
+a malformed date returns 422. Assignment hours are integers from 1 to 168 and total
+hours above the weekly capacity are accepted, because overloads are the condition
+the manager needs to see. Unknown assignment IDs and unknown referenced projects or
+employees return 404, and a second assignment for the same employee, project and
+week returns 409. The database enforces that unique combination and the hours range;
+PATCH validates the merged record before saving.
+
+## Weekly resource load
+
+`GET /resource-load` groups the assignments of the requested week per employee,
+ordered by employee ID, and returns one entry per employee even when the employee has
+no assignment that week. `assigned_hours` sums the week's assignment hours,
+`overload_hours` is `max(0, assigned - capacity)` and `available_hours` is
+`max(0, capacity - assigned)`. The calculation is deterministic Python in
+`app/services/capacity.py`; no model call is involved.
+
+For the seed week `2027-01-11`, Alex Morgan has 55 assigned hours against a 40-hour
+capacity, so the response reports 15 overload hours and the Customer Portal and
+Mobile Platform breakdown.
 
 Validation follows the contract: unknown body fields are rejected, names are
 trimmed and must not be blank, money is nonnegative integer cents, dates are
@@ -123,19 +157,26 @@ backend/
     database.py       SQLite connection, schema and constraints
     dependencies.py   request-scoped database connection
     main.py           app factory, CORS and startup seeding
-    models/           pydantic schemas and SQL repository
-    routes/           health, project and employee routes
-    services/         patch validation and seed loading
+    models/           pydantic schemas (projects, employees, assignments) and SQL repository
+    routes/           health, project, employee, assignment and resource load routes
+    services/         patch validation, seed loading and capacity calculations
   scripts/seed.py     idempotent seed and explicit reset command
   tests/              pytest suite
 ```
 
 ## Limitations
 
-- Assignment, dashboard, analysis, recommendation and decision routes are deferred
-  to later milestones; only assignment persistence and seed data exist now.
-- No delete endpoints, authentication or multi-company support (out of scope).
-- The API is authoritative; business calculations and AI explanations are not part
-  of milestone 1.
+- Only assignments can be deleted; projects and employees still have no delete route.
+- Dashboard, analysis, recommendation and decision routes are deferred to later
+  milestones.
+- No authentication or multi-company support (out of scope).
+- The API is authoritative; AI explanations are not part of milestones 1 and 2.
+- Weeks are Monday-based: `week_start` on a Tuesday is rejected with 422. This is the
+  reading of "a week starts on Monday" in `docs/API_CONTRACT_M2.md`; relaxing it only
+  touches the validator in `app/dependencies.py` and `app/models/resources.py`.
+- Databases created by milestone 1 keep their original `hours >= 0` column check until
+  the assignments table is recreated; the API and the new schema enforce 1-168 either
+  way. The unique employee/project/week index is added to existing databases on
+  startup.
 - CORS allows one origin; change `PORTFOLIO_FRONTEND_ORIGIN` if the frontend runs
   elsewhere.

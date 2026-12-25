@@ -17,6 +17,10 @@ EMPLOYEE_COLUMNS = ("name", "role", "weekly_capacity_hours")
 ASSIGNMENT_COLUMNS = ("project_id", "employee_id", "week_start", "hours")
 
 
+def count_rows(connection: sqlite3.Connection, table: str) -> int:
+    return int(connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0])
+
+
 def _placeholders(columns: tuple[str, ...]) -> str:
     return ", ".join("?" for _ in columns)
 
@@ -103,12 +107,58 @@ def update_employee(connection: sqlite3.Connection, employee_id: int, data: dict
     return get_employee(connection, employee_id)
 
 
-def list_assignments(connection: sqlite3.Connection) -> list[dict]:
-    rows = connection.execute(
-        f"SELECT id, {', '.join(ASSIGNMENT_COLUMNS)} FROM assignments ORDER BY id"
-    ).fetchall()
+def list_assignments(connection: sqlite3.Connection, week_start: str | None = None) -> list[dict]:
+    query = f"SELECT id, {', '.join(ASSIGNMENT_COLUMNS)} FROM assignments"
+    if week_start is None:
+        rows = connection.execute(f"{query} ORDER BY id").fetchall()
+    else:
+        rows = connection.execute(f"{query} WHERE week_start = ? ORDER BY id", (week_start,)).fetchall()
     return [dict(row) for row in rows]
+
+
+def get_assignment(connection: sqlite3.Connection, assignment_id: int) -> dict | None:
+    return _select(connection, "assignments", ASSIGNMENT_COLUMNS, assignment_id)
+
+
+def find_assignment(
+    connection: sqlite3.Connection,
+    project_id: int,
+    employee_id: int,
+    week_start: str,
+    exclude_id: int | None = None,
+) -> dict | None:
+    """Return the assignment holding this employee/project/week combination."""
+    row = connection.execute(
+        f"SELECT id, {', '.join(ASSIGNMENT_COLUMNS)} FROM assignments "
+        "WHERE employee_id = ? AND project_id = ? AND week_start = ? AND id IS NOT ?",
+        (employee_id, project_id, week_start, exclude_id),
+    ).fetchone()
+    return _row_to_dict(row)
 
 
 def insert_assignment(connection: sqlite3.Connection, data: dict, assignment_id: int | None = None) -> int | None:
     return _insert(connection, "assignments", ASSIGNMENT_COLUMNS, data, assignment_id)
+
+
+def update_assignment(connection: sqlite3.Connection, assignment_id: int, data: dict) -> dict | None:
+    assignments = ", ".join(f"{column} = ?" for column in ASSIGNMENT_COLUMNS)
+    connection.execute(
+        f"UPDATE assignments SET {assignments} WHERE id = ?",
+        [data[column] for column in ASSIGNMENT_COLUMNS] + [assignment_id],
+    )
+    return get_assignment(connection, assignment_id)
+
+
+def delete_assignment(connection: sqlite3.Connection, assignment_id: int) -> None:
+    connection.execute("DELETE FROM assignments WHERE id = ?", (assignment_id,))
+
+
+def list_assignments_with_project_name(connection: sqlite3.Connection, week_start: str) -> list[dict]:
+    rows = connection.execute(
+        "SELECT assignments.id, assignments.project_id, assignments.employee_id, "
+        "assignments.week_start, assignments.hours, projects.name AS project_name "
+        "FROM assignments JOIN projects ON projects.id = assignments.project_id "
+        "WHERE assignments.week_start = ? ORDER BY assignments.id",
+        (week_start,),
+    ).fetchall()
+    return [dict(row) for row in rows]

@@ -9,7 +9,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from app.models import repository
-from app.models.schemas import AssignmentSeed, EmployeeSeed, ProjectSeed
+from app.models.resources import AssignmentSeed
+from app.models.schemas import EmployeeSeed, ProjectSeed
 
 
 @dataclass
@@ -74,18 +75,27 @@ def _insert_seed_rows(
     connection: sqlite3.Connection,
     rows: dict[str, list[tuple[dict, int]]],
 ) -> SeedResult:
+    """Insert seed records into an empty table; leave a populated table untouched.
+
+    Seeding only while a table is empty keeps the demo data stable without
+    resurrecting records the manager deleted. The reset command restores them.
+    """
     result = SeedResult()
     for table, insert in (
         ("projects", repository.insert_project),
         ("employees", repository.insert_employee),
         ("assignments", repository.insert_assignment),
     ):
-        result.inserted[table], result.skipped[table] = _seed_rows(connection, rows[table], insert)
+        if repository.count_rows(connection, table) == 0:
+            inserted, skipped = _seed_rows(connection, rows[table], insert)
+        else:
+            inserted, skipped = 0, len(rows[table])
+        result.inserted[table], result.skipped[table] = inserted, skipped
     return result
 
 
 def seed_database(connection: sqlite3.Connection, seed_dir: Path) -> SeedResult:
-    """Insert supplied seed records that are missing. Existing rows are never modified."""
+    """Load supplied seed records into empty tables. Existing rows are never modified."""
     rows = _load_seed_rows(seed_dir)
     with connection:
         result = _insert_seed_rows(connection, rows)
