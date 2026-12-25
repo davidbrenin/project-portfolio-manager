@@ -1,0 +1,7 @@
+[
+  {"id": 1, "name": "Alex Morgan", "role": "Designer", "weekly_capacity_hours": 40},
+  {"id": 2, "name": "Sarah Chen", "role": "Backend Engineer", "weekly_capacity_hours": 40},
+  {"id": 3, "name": "Daniel Brooks", "role": "Frontend Engineer", "weekly_capacity_hours": 40},
+  {"id": 4, "name": "Maya Patel", "role": "Data Analyst", "weekly_capacity_hours": 35},
+  {"id": 5, "name": "James Reed", "role": "Project Manager", "weekly_capacity_hours": 40}
+]

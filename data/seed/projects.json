@@ -1,0 +1,52 @@
+[
+  {
+    "id": 1,
+    "name": "Customer Portal",
+    "budget_cents": 4500000,
+    "forecast_cost_cents": 4200000,
+    "start_date": "2026-12-14",
+    "deadline": "2027-01-22",
+    "priority": "high",
+    "progress": 65
+  },
+  {
+    "id": 2,
+    "name": "Sales Analytics",
+    "budget_cents": 2800000,
+    "forecast_cost_cents": 2650000,
+    "start_date": "2026-12-21",
+    "deadline": "2027-02-05",
+    "priority": "medium",
+    "progress": 40
+  },
+  {
+    "id": 3,
+    "name": "Mobile Platform",
+    "budget_cents": 6000000,
+    "forecast_cost_cents": 6800000,
+    "start_date": "2027-01-04",
+    "deadline": "2027-03-12",
+    "priority": "high",
+    "progress": 30
+  },
+  {
+    "id": 4,
+    "name": "Inventory System",
+    "budget_cents": 3500000,
+    "forecast_cost_cents": 3300000,
+    "start_date": "2026-12-07",
+    "deadline": "2027-01-15",
+    "priority": "medium",
+    "progress": 85
+  },
+  {
+    "id": 5,
+    "name": "Reporting Upgrade",
+    "budget_cents": 1800000,
+    "forecast_cost_cents": 1750000,
+    "start_date": "2027-01-04",
+    "deadline": "2027-02-26",
+    "priority": "low",
+    "progress": 15
+  }
+]
