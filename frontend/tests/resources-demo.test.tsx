@@ -33,7 +33,9 @@ describe("milestone 2 demonstration", () => {
     await waitFor(() =>
       expect(screen.queryByRole("heading", { name: "Edit assignment" })).not.toBeInTheDocument(),
     );
-    await screen.findByRole("heading", { level: 2, name: "Alex Morgan" });
+    await waitFor(() =>
+      expect(within(employeeCard("Alex Morgan")).getByText("At capacity")).toBeInTheDocument(),
+    );
 
     const alex = employeeCard("Alex Morgan");
     expect(within(alex).getByText("At capacity")).toBeInTheDocument();
