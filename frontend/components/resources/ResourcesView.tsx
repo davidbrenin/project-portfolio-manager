@@ -85,6 +85,13 @@ export function ResourcesView() {
   const canCreate =
     load !== null && load.employees.length > 0 && projects.length > 0 && form === null;
 
+  // Remounting on a new target keeps the draft in step with the selected record.
+  const formKey = form
+    ? form.mode === "edit"
+      ? `edit-${form.assignment.assignment_id}`
+      : `create-${form.employeeId ?? "none"}`
+    : "closed";
+
   return (
     <section aria-labelledby="resources-heading" className="space-y-6">
       <PageHeader
@@ -118,6 +125,7 @@ export function ResourcesView() {
         <>
           {form ? (
             <AssignmentForm
+              key={formKey}
               mode={form.mode}
               weekStart={load.week_start}
               weekLabel={weekLabel}

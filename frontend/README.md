@@ -99,7 +99,7 @@ against a 40-hour capacity, so 15 excess hours with Customer Portal (30 h) and M
 
 ## Tests
 
-`npm test` runs 100 Vitest tests across 18 files. Components render with Testing Library and
+`npm test` runs 104 Vitest tests across 19 files. Components render with Testing Library and
 jsdom; API behaviour is exercised against real local `node:http` servers instead of mocked
 `fetch`. Coverage includes:
 
@@ -111,6 +111,7 @@ jsdom; API behaviour is exercised against real local `node:http` servers instead
   overload hours
 - Project, employee and resource list loading, seed records, empty and API error states with retry
 - Assignment create, edit and duplicate handling, including the 55-to-40-hour demonstration
+- Switching assignment editors or edit/create modes so the draft matches the selected record
 - Confirmation, cancellation, Escape and failed deletion of assignments
 
 ## Scope and limitations
