@@ -51,6 +51,10 @@ Seeding is idempotent: records are inserted with their supplied IDs and existing
 rows are left untouched, so repeated runs create no duplicates and preserve edits.
 Assignments are seeded for later milestones; they have no routes in milestone 1.
 
+Reset is atomic. The seed files are read and validated before anything is deleted,
+and the deletes plus the inserts run in a single transaction, so a failed
+restoration rolls back and leaves the previous data untouched.
+
 ## Tests
 
 ```bash
@@ -61,6 +65,15 @@ python -m pytest -q
 
 Tests use a temporary SQLite file per test, so the development database is not
 touched.
+
+## Concurrency
+
+Each request opens its own SQLite connection, which is closed when the request
+finishes. Connections are opened with `check_same_thread=False` because FastAPI runs
+sync dependencies and sync endpoints in a worker thread pool and may use different
+threads for the two; a connection is never shared by concurrent requests, so this
+does not expose a connection to parallel use. Writes are serialized by SQLite and
+wait up to five seconds (`busy_timeout`) before reporting a lock conflict.
 
 ## Configuration
 

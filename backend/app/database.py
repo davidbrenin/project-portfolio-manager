@@ -38,7 +38,11 @@ def connect(db_path: Path | str) -> sqlite3.Connection:
     """Open a connection to the SQLite database, creating its directory if needed."""
     path = Path(db_path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    connection = sqlite3.connect(path)
+    # FastAPI runs sync dependencies and sync endpoints in a thread pool, so one
+    # request's connection may be opened, used and closed on different worker
+    # threads. Connections are request-scoped and never shared concurrently, which
+    # makes cross-thread use safe.
+    connection = sqlite3.connect(path, check_same_thread=False)
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA foreign_keys = ON")
     connection.execute("PRAGMA busy_timeout = 5000")

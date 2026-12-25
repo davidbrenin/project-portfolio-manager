@@ -4,11 +4,15 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
+import sqlite3
 import subprocess
 import sys
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
 from app import database
 from app.config import Settings
@@ -182,3 +186,113 @@ def test_seed_script_reports_missing_seed_directory(tmp_path):
 
     assert completed.returncode == 1
     assert "Seed directory not found" in completed.stderr
+
+
+def _copy_seed_dir(tmp_path: Path, seed_dir: Path) -> Path:
+    destination = tmp_path / "seed-copy"
+    shutil.copytree(seed_dir, destination)
+    return destination
+
+
+def test_reset_keeps_existing_data_when_seed_files_are_invalid(client, settings, seed_dir, tmp_path):
+    client.patch("/projects/1", json={"name": "Edited Before Failed Reset"})
+    invalid_seed = _copy_seed_dir(tmp_path, seed_dir)
+    projects = json.loads((invalid_seed / "projects.json").read_text(encoding="utf-8"))
+    projects[0]["deadline"] = "2026-01-01"
+    (invalid_seed / "projects.json").write_text(json.dumps(projects), encoding="utf-8")
+
+    connection = database.connect(settings.db_path)
+    try:
+        with pytest.raises(ValidationError):
+            seed.reset_database(connection, invalid_seed)
+        projects_after = repository.list_projects(connection)
+        employees_after = repository.list_employees(connection)
+        assignments_after = repository.list_assignments(connection)
+    finally:
+        connection.close()
+
+    assert len(projects_after) == 5
+    assert len(employees_after) == 5
+    assert len(assignments_after) == 7
+    assert projects_after[0]["name"] == "Edited Before Failed Reset"
+
+
+def test_reset_rolls_back_deletes_when_seed_insert_fails(client, settings, seed_dir, tmp_path):
+    client.patch("/projects/1", json={"name": "Edited Before Failed Reset", "progress": 90})
+    client.post(
+        "/employees",
+        json={"name": "Temporary Hire", "role": "Intern", "weekly_capacity_hours": 20},
+    )
+    broken_seed = _copy_seed_dir(tmp_path, seed_dir)
+    assignments = json.loads((broken_seed / "assignments.json").read_text(encoding="utf-8"))
+    assignments[0]["project_id"] = 99
+    (broken_seed / "assignments.json").write_text(json.dumps(assignments), encoding="utf-8")
+
+    connection = database.connect(settings.db_path)
+    try:
+        with pytest.raises(sqlite3.IntegrityError):
+            seed.reset_database(connection, broken_seed)
+        projects_after = repository.list_projects(connection)
+        employees_after = repository.list_employees(connection)
+        assignments_after = repository.list_assignments(connection)
+    finally:
+        connection.close()
+
+    assert len(projects_after) == 5
+    assert projects_after[0]["name"] == "Edited Before Failed Reset"
+    assert projects_after[0]["progress"] == 90
+    assert len(employees_after) == 6
+    assert {employee["name"] for employee in employees_after} >= {"Temporary Hire"}
+    assert len(assignments_after) == 7
+
+
+def test_seed_script_failure_keeps_existing_data(tmp_path, seed_dir):
+    db_path = tmp_path / "script-failure.db"
+    broken_seed = _copy_seed_dir(tmp_path, seed_dir)
+    assignments = json.loads((broken_seed / "assignments.json").read_text(encoding="utf-8"))
+    assignments[0]["project_id"] = 99
+    (broken_seed / "assignments.json").write_text(json.dumps(assignments), encoding="utf-8")
+
+    script = Path(__file__).resolve().parents[1] / "scripts" / "seed.py"
+    environment = {
+        **os.environ,
+        "PORTFOLIO_DB_PATH": str(db_path),
+        "PORTFOLIO_SEED_DIR": str(seed_dir),
+    }
+    seeded = subprocess.run(
+        [sys.executable, str(script)], env=environment, capture_output=True, text=True, check=False
+    )
+    assert seeded.returncode == 0, seeded.stderr
+
+    connection = database.connect(db_path)
+    try:
+        existing = repository.get_project(connection, 1)
+        repository.update_project(
+            connection, 1, {**existing, "name": "Edited Before Failed Reset"}
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+    environment["PORTFOLIO_SEED_DIR"] = str(broken_seed)
+    failed = subprocess.run(
+        [sys.executable, str(script), "--reset"],
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert failed.returncode == 1
+    assert "existing data kept" in failed.stderr
+
+    connection = database.connect(db_path)
+    try:
+        projects_after = repository.list_projects(connection)
+        assignments_after = repository.list_assignments(connection)
+    finally:
+        connection.close()
+
+    assert len(projects_after) == 5
+    assert projects_after[0]["name"] == "Edited Before Failed Reset"
+    assert len(assignments_after) == 7

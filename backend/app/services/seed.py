@@ -52,32 +52,57 @@ def _seed_rows(
     return inserted, skipped
 
 
+def _load_seed_rows(seed_dir: Path) -> dict[str, list[tuple[dict, int]]]:
+    """Read and validate every seed file before any database change is attempted."""
+    specs = (
+        ("projects", "projects.json", ProjectSeed),
+        ("employees", "employees.json", EmployeeSeed),
+        ("assignments", "assignments.json", AssignmentSeed),
+    )
+    rows: dict[str, list[tuple[dict, int]]] = {}
+    for table, filename, schema in specs:
+        records: list[tuple[dict, int]] = []
+        for raw in _read_json(seed_dir, filename):
+            data = schema.model_validate(raw).model_dump(mode="json")
+            record_id = data.pop("id")
+            records.append((data, record_id))
+        rows[table] = records
+    return rows
+
+
+def _insert_seed_rows(
+    connection: sqlite3.Connection,
+    rows: dict[str, list[tuple[dict, int]]],
+) -> SeedResult:
+    result = SeedResult()
+    for table, insert in (
+        ("projects", repository.insert_project),
+        ("employees", repository.insert_employee),
+        ("assignments", repository.insert_assignment),
+    ):
+        result.inserted[table], result.skipped[table] = _seed_rows(connection, rows[table], insert)
+    return result
+
+
 def seed_database(connection: sqlite3.Connection, seed_dir: Path) -> SeedResult:
     """Insert supplied seed records that are missing. Existing rows are never modified."""
-    projects = [ProjectSeed.model_validate(record) for record in _read_json(seed_dir, "projects.json")]
-    employees = [EmployeeSeed.model_validate(record) for record in _read_json(seed_dir, "employees.json")]
-    assignments = [AssignmentSeed.model_validate(record) for record in _read_json(seed_dir, "assignments.json")]
-
-    result = SeedResult()
+    rows = _load_seed_rows(seed_dir)
     with connection:
-        for table, records, insert in (
-            ("projects", projects, repository.insert_project),
-            ("employees", employees, repository.insert_employee),
-            ("assignments", assignments, repository.insert_assignment),
-        ):
-            rows = []
-            for record in records:
-                data = record.model_dump(mode="json")
-                record_id = data.pop("id")
-                rows.append((data, record_id))
-            result.inserted[table], result.skipped[table] = _seed_rows(connection, rows, insert)
+        result = _insert_seed_rows(connection, rows)
     return result
 
 
 def reset_database(connection: sqlite3.Connection, seed_dir: Path) -> SeedResult:
-    """Delete all rows and restore the supplied seed records."""
+    """Delete all rows and restore the supplied seed records atomically.
+
+    Seed files are validated before anything is deleted, and the deletes plus the
+    inserts share one transaction. A failed restoration therefore rolls back to the
+    data that existed before the reset.
+    """
+    rows = _load_seed_rows(seed_dir)
     with connection:
         connection.execute("DELETE FROM assignments")
         connection.execute("DELETE FROM projects")
         connection.execute("DELETE FROM employees")
-    return seed_database(connection, seed_dir)
+        result = _insert_seed_rows(connection, rows)
+    return result
