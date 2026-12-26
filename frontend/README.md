@@ -3,6 +3,7 @@
 Next.js (App Router) and TypeScript frontend for the fictional Meridian Digital portfolio
 workspace. Milestone 1 covers the application shell plus project and employee management.
 Milestone 2 adds the weekly resource plan with assignment management.
+Milestone 3 adds deterministic budget, schedule and staffing risk analysis.
 
 ## Requirements
 
@@ -26,7 +27,7 @@ http://127.0.0.1:8000 as defined in `docs/API_CONTRACT.md`.
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `NEXT_PUBLIC_API_BASE_URL` | `http://127.0.0.1:8000` | Base URL of the milestone 1 API |
+| `NEXT_PUBLIC_API_BASE_URL` | `http://127.0.0.1:8000` | Base URL of the portfolio API (milestones 1–3 routes) |
 | `NEXT_PUBLIC_DATA_SOURCE` | `api` | `api` calls the backend, `fixtures` uses bundled demo records |
 | `NEXT_ALLOWED_DEV_ORIGINS` | unset | Comma-separated proxy or tunnel hostnames allowed to load dev assets |
 
@@ -56,6 +57,7 @@ changes live in memory only and reset on reload. Switch back by setting
 | `/employees/new` | Create an employee |
 | `/employees/{id}/edit` | Edit an employee |
 | `/resources` | Weekly resource plan with assignment create, edit and remove |
+| `/risks` | Portfolio risks for a reference date with severity and explanations |
 
 Forms validate against the contract before submitting: names must be non-blank, money is entered
 in US dollars and sent as integer cents, the deadline must not be earlier than the start date,
@@ -85,6 +87,27 @@ The milestone demonstration uses the seed week `2027-01-11`: Alex Morgan shows 5
 against a 40-hour capacity, so 15 excess hours with Customer Portal (30 h) and Mobile Platform
 (25 h). Editing Mobile Platform to 10 hours produces 40 assigned hours and “At capacity”.
 
+## Portfolio risks (milestone 3)
+
+The Portfolio risks page requests `GET /portfolio-risk?as_of=…` and opens on the seed reference
+date `2027-01-11`. The reference date drives schedule checks, and its Monday drives the staffing
+week used for overload flags. Every project is listed in ID order, including projects without
+flags, with budget, forecast, variance, actual and expected progress, the schedule gap and the
+detail text for each flag. Severity badges separate high, medium and no-risk projects.
+
+- Reference date: date input plus previous/next week and demo-date buttons; invalid dates are
+  rejected before any request is made.
+- Summary counts high, medium and no-risk projects and names both the risk date and staffing week.
+- Refresh re-requests the assessment, which is useful after editing projects or assignments and
+  matches the contract rule that risks are calculated from current records.
+- Loading, empty (no projects), API error and retry states are all covered.
+
+Seed demonstration on `2027-01-11`: Mobile Platform is high risk with an $8,000 budget overrun and
+Alex Morgan 15 hours over capacity; Customer Portal is medium risk through the same overload;
+Inventory System is at 85% progress against 89% expected and stays within tolerance. Moving to
+`2027-01-18` removes the staffing flags, marks Inventory System overdue and adds schedule lag to
+three projects.
+
 ## Scripts
 
 | Command | Purpose |
@@ -99,7 +122,7 @@ against a 40-hour capacity, so 15 excess hours with Customer Portal (30 h) and M
 
 ## Tests
 
-`npm test` runs 104 Vitest tests across 19 files. Components render with Testing Library and
+`npm test` runs 128 Vitest tests across 23 files. Components render with Testing Library and
 jsdom; API behaviour is exercised against real local `node:http` servers instead of mocked
 `fetch`. Coverage includes:
 
@@ -113,12 +136,24 @@ jsdom; API behaviour is exercised against real local `node:http` servers instead
 - Assignment create, edit and duplicate handling, including the 55-to-40-hour demonstration
 - Switching assignment editors or edit/create modes so the draft matches the selected record
 - Confirmation, cancellation, Escape and failed deletion of assignments
+- Portfolio risk rules: budget boundaries (including a zero budget), floored and clamped expected
+  progress, single-day projects, the ten point schedule tolerance, overdue handling and completed
+  work, overload attribution and ordering, Monday staffing-week selection, flag order and severity
+- Risk API requests, `422 as_of` mapping, `5xx` and unreachable-backend messages
+- Risk page loading, seeded assessment, date changes, invalid dates, empty projects, errors and
+  retry, plus recalculation after project and assignment edits
 
 ## Scope and limitations
 
-Milestones 1 and 2 only. Budget forecasting, automatic scheduling, dashboard analytics, AI
-recommendations and decision approval are deferred. There is no authentication, and fixture mode
-keeps changes in memory only. Projects and employees cannot be deleted from the UI. Assignment
-editing keeps the selected week, so moving work between weeks means removing and recreating the
-assignment. The frontend sends the complete editable record on `PATCH`; the API contract allows a
-partial subset, so a future optimisation can send only changed fields.
+Milestones 1–3 only. AI recommendations, decision approvals and schedule or assignment
+suggestions are deferred. There is no authentication, and fixture mode keeps changes in memory
+only. Projects and employees cannot be deleted from the UI. Assignment editing keeps the selected
+week, so moving work between weeks means removing and recreating the assignment. The frontend
+sends the complete editable record on `PATCH`; the API contract allows a partial subset, so a
+future optimisation can send only changed fields.
+
+Risk flags are rendered from the API response; the frontend only recomputes them in fixture mode
+through `lib/portfolio-risk.ts`, which follows `docs/API_CONTRACT_M3.md`. Detail wording in fixture
+mode mirrors the contract examples and can differ slightly from the backend text. The risk page
+requires the milestone 3 `GET /portfolio-risk` route; until the backend milestone 3 branch is
+integrated, use fixture mode for a full demonstration.

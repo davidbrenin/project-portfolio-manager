@@ -11,6 +11,7 @@ const NAV_ITEMS = [
   { href: "/projects", label: "Projects" },
   { href: "/employees", label: "Employees" },
   { href: "/resources", label: "Resources" },
+  { href: "/risks", label: "Risks" },
 ];
 
 function isActive(pathname: string, href: string): boolean {

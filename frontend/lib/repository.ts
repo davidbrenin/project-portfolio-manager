@@ -8,6 +8,7 @@ import type {
   FieldErrors,
   Project,
   ProjectInput,
+  PortfolioRisk,
   ProjectPatch,
   WeeklyLoad,
 } from "@/lib/types";
@@ -29,6 +30,7 @@ export interface PortfolioRepository {
   updateAssignment(id: number, patch: AssignmentPatch): Promise<Assignment>;
   deleteAssignment(id: number): Promise<void>;
   getWeeklyLoad(weekStart: string): Promise<WeeklyLoad>;
+  getPortfolioRisk(asOf: string): Promise<PortfolioRisk>;
 }
 
 export interface ApiErrorOptions {

@@ -7,6 +7,7 @@ import type {
   EmployeeInput,
   EmployeePatch,
   FieldErrors,
+  PortfolioRisk,
   Project,
   ProjectInput,
   ProjectPatch,
@@ -186,6 +187,10 @@ export function createApiRepository({
     deleteAssignment: (id) => request<void>(`/assignments/${id}`, { method: "DELETE" }),
     getWeeklyLoad: (weekStart) =>
       request<WeeklyLoad>(`/resource-load?week_start=${encodeURIComponent(weekStart)}`, {
+        method: "GET",
+      }),
+    getPortfolioRisk: (asOf) =>
+      request<PortfolioRisk>(`/portfolio-risk?as_of=${encodeURIComponent(asOf)}`, {
         method: "GET",
       }),
   };

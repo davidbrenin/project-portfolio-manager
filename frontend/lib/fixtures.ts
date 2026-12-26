@@ -5,6 +5,7 @@
  */
 import { isMonday } from "@/lib/dates";
 import { ApiError, type PortfolioRepository } from "@/lib/repository";
+import { buildPortfolioRisk } from "@/lib/portfolio-risk";
 import { buildWeeklyLoad } from "@/lib/resource-load";
 import type { Assignment, Employee, Project } from "@/lib/types";
 import {
@@ -293,6 +294,15 @@ export function createFixtureRepository(options: FixtureRepositoryOptions = {}):
       await settle();
       assertWeekStart(weekStart);
       return buildWeeklyLoad({ weekStart, employees, projects, assignments });
+    },
+
+    async getPortfolioRisk(asOf) {
+      await settle();
+      if (!isIsoDate(asOf)) {
+        const message = "Reference date must be a valid date in YYYY-MM-DD format.";
+        throw new ApiError(message, { status: 422, fieldErrors: { as_of: message } });
+      }
+      return buildPortfolioRisk({ asOf, projects, employees, assignments });
     },
   };
 }

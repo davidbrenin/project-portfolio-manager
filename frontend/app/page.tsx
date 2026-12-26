@@ -20,6 +20,12 @@ const AREAS = [
     description: "Plan weekly assignments, compare hours with capacity and resolve overloads.",
     action: "Open resources",
   },
+  {
+    href: "/risks",
+    title: "Portfolio risks",
+    description: "Review budget, schedule and staffing flags for a chosen reference date.",
+    action: "Open portfolio risks",
+  },
 ];
 
 export default function OverviewPage() {
@@ -27,12 +33,13 @@ export default function OverviewPage() {
     <div className="space-y-8">
       <header className="max-w-3xl">
         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-700">
-          Milestone 2 · Resource management
+          Milestone 3 · Portfolio risks
         </p>
         <h1 className="mt-2 text-3xl font-semibold tracking-tight text-ink">Portfolio workspace</h1>
         <p className="mt-3 text-sm leading-6 text-slate-600">
           One place to see the projects Meridian Digital is running, the people available to
-          deliver them and how their weekly hours compare with capacity.
+          deliver them, how their weekly hours compare with capacity and where budget, schedule
+          and staffing risks need attention.
         </p>
       </header>
 
@@ -57,12 +64,16 @@ export default function OverviewPage() {
           <li>Project and employee lists with create and edit forms.</li>
           <li>Weekly resource plan with capacity, assigned, available and overload hours.</li>
           <li>Assignment creation, editing and removal with confirmation.</li>
+          <li>
+            Portfolio risk page with reference-date checks, severity and the numbers behind every
+            flag.
+          </li>
           <li>Loading, empty, validation and API error states on every screen.</li>
         </ul>
         <h2 className="mt-6 text-base font-semibold text-ink">Planned for later milestones</h2>
         <p className="mt-2 text-sm text-slate-600">
-          Budget forecasting, automatic scheduling, AI recommendations and decision approvals are
-          outside milestone 2 and will be added when their milestones are approved.
+          AI recommendations, decision approvals and schedule changes are outside milestone 3 and
+          will be added when their milestones are approved.
         </p>
       </section>
     </div>

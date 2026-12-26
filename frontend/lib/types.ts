@@ -65,3 +65,34 @@ export interface WeeklyLoad {
   week_start: string;
   employees: EmployeeWeekLoad[];
 }
+
+export type RiskSeverity = "high" | "medium" | "none";
+
+export type RiskCode = "budget_overrun" | "overdue" | "schedule_lag" | "resource_overload";
+
+export interface RiskFlag {
+  code: RiskCode;
+  detail: string;
+}
+
+export interface ProjectRisk {
+  id: number;
+  name: string;
+  priority: Priority;
+  budget_cents: number;
+  forecast_cost_cents: number;
+  budget_variance_cents: number;
+  start_date: string;
+  deadline: string;
+  progress: number;
+  expected_progress: number;
+  schedule_gap: number;
+  severity: RiskSeverity;
+  risks: RiskFlag[];
+}
+
+export interface PortfolioRisk {
+  as_of: string;
+  week_start: string;
+  projects: ProjectRisk[];
+}
