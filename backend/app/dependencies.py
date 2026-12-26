@@ -43,3 +43,13 @@ def week_start_query(
 
 
 WeekStartQuery = Annotated[date, Depends(week_start_query)]
+
+
+def as_of_query(
+    as_of: Annotated[date, Query(description="Reference date for the calculation (YYYY-MM-DD)")],
+) -> date:
+    """Required reference date; FastAPI rejects a missing or malformed value with 422."""
+    return as_of
+
+
+AsOfQuery = Annotated[date, Depends(as_of_query)]

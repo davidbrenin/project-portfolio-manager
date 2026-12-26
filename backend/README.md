@@ -1,9 +1,10 @@
 # Backend — Project Portfolio Manager
 
-FastAPI + SQLite backend for milestones 1 and 2. It serves the project, employee,
-assignment and weekly resource load routes in `docs/API_CONTRACT.md` and
-`docs/API_CONTRACT_M2.md`, stores data in a local SQLite file and loads the
-fictional records from `data/seed`. No model key or paid service is used.
+FastAPI + SQLite backend for milestones 1 to 3. It serves the project, employee,
+assignment, weekly resource load and portfolio risk routes in `docs/API_CONTRACT.md`,
+`docs/API_CONTRACT_M2.md` and `docs/API_CONTRACT_M3.md`, stores data in a local SQLite
+file and loads the fictional records from `data/seed`. No model key or paid service is
+used.
 
 ## Requirements
 
@@ -167,18 +168,56 @@ backend/
     main.py           app factory, CORS and startup seeding
     models/           pydantic schemas (projects, employees, assignments) and SQL repository
     routes/           health, project, employee, assignment and resource load routes
-    services/         patch validation, seed loading and capacity calculations
+    services/         patch validation, seed loading, capacity and risk calculations
   scripts/seed.py     idempotent seed and explicit reset command
   tests/              pytest suite
 ```
 
+## Routes (milestone 3)
+
+| Method | Path | Result |
+|---|---|---|
+| GET | `/portfolio-risk?as_of=YYYY-MM-DD` | risk report for every project |
+
+`as_of` is required and must be an ISO date; a missing or malformed value returns 422.
+It drives both the schedule calculation and the Monday of the staffing week, which is
+returned as `week_start`. Every project is included in ID order, including projects
+with no flags, which report `severity: "none"` and an empty `risks` array.
+
+## Portfolio risk rules
+
+All calculations live in `app/services/risk.py` and run on the persisted records of
+each request; nothing is written.
+
+- `budget_variance_cents` is forecast minus budget. `budget_overrun` is flagged when it
+  is positive, including for a zero budget.
+- `expected_progress` is `floor(100 * elapsed calendar days / total days)` from
+  `start_date` to `deadline`, clamped to 0-100. A single-day project reports 0 before
+  its date and 100 on or after it.
+- `schedule_gap` is expected minus actual progress. `overdue` is flagged when `as_of`
+  is after the deadline and progress is below 100; otherwise `schedule_lag` is flagged
+  when the gap is at least 10 points and progress is below 100.
+- `resource_overload` is flagged once per employee with positive weekly overload who
+  has an assignment on the project in the selected week. The employee's full overload
+  appears in the detail of every project they are assigned to that week, ordered by
+  employee ID. The numbers come from the same capacity service as `/resource-load`.
+- Flag order is `budget_overrun`, then `overdue` or `schedule_lag`, then
+  `resource_overload`. Severity is `high` for `budget_overrun` or `overdue`, `medium`
+  for any other flag and `none` without flags.
+
+On the seed reference date `2027-01-11`, Mobile Platform is 800000 cents over its
+budget and reports a high-severity budget overrun plus Alex Morgan's overload, while
+Customer Portal reports only that overload and Inventory System stays clean at 85%
+progress with a 4-point schedule gap.
+
 ## Limitations
 
 - Only assignments can be deleted; projects and employees still have no delete route.
-- Dashboard, analysis, recommendation and decision routes are deferred to later
-  milestones.
+- Analysis, recommendation and decision routes are deferred to later milestones.
 - No authentication or multi-company support (out of scope).
-- The API is authoritative; AI explanations are not part of milestones 1 and 2.
+- The API is authoritative; AI explanations are not part of milestones 1 to 3.
+- Risk severities aggregate to the highest flag on the project; the endpoint does not
+  rank projects or suggest corrective actions, which belongs to a later milestone.
 - Weeks are Monday-based: `week_start` on a Tuesday is rejected with 422. This is the
   reading of "a week starts on Monday" in `docs/API_CONTRACT_M2.md`; relaxing it only
   touches the validator in `app/dependencies.py` and `app/models/resources.py`.
