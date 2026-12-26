@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app import database
 from app.config import Settings
-from app.routes import assignments, employees, health, projects, resources
+from app.routes import assignments, employees, health, projects, resources, risk
 from app.services import seed
 
 logger = logging.getLogger(__name__)
@@ -45,6 +45,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(employees.router)
     app.include_router(assignments.router)
     app.include_router(resources.router)
+    app.include_router(risk.router)
     return app
 
 
