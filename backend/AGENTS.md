@@ -2,6 +2,6 @@
 
 Use Python, FastAPI, SQLite and pytest. Read the root instructions and docs/MILESTONE_1.md.
 
-For milestone 3, follow docs/MILESTONE_3.md, docs/API_CONTRACT_M3.md and docs/agents/BACKEND_M3.md. Extend the existing backend and preserve earlier behavior. Read data/seed without changing the scenario. Add tests for deterministic risk calculations.
+For milestone 4, follow docs/MILESTONE_4.md, docs/API_CONTRACT_M4.md and docs/agents/BACKEND_M4.md. Extend the existing backend and preserve earlier behavior. Read data/seed without changing the scenario.
 
-Work in backend/. Coordinate any shared contract or seed changes with the technical lead. Defer LangGraph and Groq integration until their assigned milestones. Report verification results and blockers.
+Work in backend/. Coordinate any shared contract or seed changes with the technical lead. Defer Groq and approval workflows until their assigned milestones. Report verification results and blockers.
